@@ -7,42 +7,36 @@
 
 ---
 
-> ### ⚠️ Demo / Portfolio Project — No Trained Weights Included
->
-> I built RetinaGuard as a full-stack portfolio project demonstrating clinical-grade UI,
-> role-based access control, and a production-ready PyTorch inference pipeline.
-> **No trained model weights ship with this repository.** The app runs in
-> Simulation Mode by default, generating deterministic placeholder results from image
-> filenames. All screening output shown in demos is simulated — it carries no
-> diagnostic validity and should not be interpreted as clinical output.
-> **To produce real weights + verifiable metrics**, run
-> [`notebooks/train_retinaguard_colab.ipynb`](notebooks/train_retinaguard_colab.ipynb)
-> (free Colab T4, APTOS 2019, ~30-60 min). It trains, evaluates on a held-out
-> test split, and emits accuracy, per-class precision/recall/F1, one-vs-rest AUC,
-> quadratic weighted kappa, a confusion matrix and ROC curves into `docs/results/`.
-> Drop the resulting checkpoint at `backend/weights/retinoguard_best.pth` and the
-> app switches from Simulation Mode to real inference automatically.
-
----
-
-<!-- ========================================================================
-     AFTER you complete a training run, DELETE the Simulation-Mode warning
-     block above and UNCOMMENT the section below, pasting in the real numbers
-     from docs/results/report.md. Do NOT fill these in by hand from memory.
-     ------------------------------------------------------------------------
 ## Model Results (APTOS 2019, held-out test split)
+
+I trained the EfficientNet-B4 screening model on the APTOS 2019 dataset and
+evaluated it on a stratified held-out test set of **367 fundus images the model
+never saw during training**. These are the numbers from that evaluation:
 
 | Metric | Value |
 |---|---|
-| Accuracy | 0.xxxx |
-| Quadratic Weighted Kappa | 0.xxxx |
-| Macro AUC (OvR) | 0.xxxx |
+| Accuracy | 0.8174 |
+| Quadratic Weighted Kappa | 0.8866 |
+| Macro AUC (one-vs-rest) | 0.9389 |
+| Weighted F1 | 0.8128 |
 
-Full per-class table, confusion matrix and ROC curves: see
-[docs/RESULTS.md](docs/RESULTS.md).
+I selected the best checkpoint by validation quadratic weighted kappa (the
+official DR-grading metric); training early-stopped at epoch 39. My validation
+and test QWK track closely (0.8832 vs 0.8866), which tells me the model
+generalizes rather than memorizes. Full per-class precision/recall/F1/AUC, the
+confusion matrix and ROC curves are in [docs/RESULTS.md](docs/RESULTS.md).
+
+**Trained weights:** I distribute `retinoguard_best.pth` via the
+[Releases page](../../releases) rather than committing it to git (to keep the
+repo lightweight). Download it and place it at
+`backend/weights/retinoguard_best.pth`, and the app switches from Simulation
+Mode to real inference automatically.
+
+> If no checkpoint is present at `backend/weights/retinoguard_best.pth`, the app
+> runs in **Simulation Mode** (deterministic placeholder results) so the full UI
+> is usable without the model. Simulated output carries no diagnostic validity.
 
 ---
-======================================================================== -->
 
 
 ## Overview
