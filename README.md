@@ -20,11 +20,42 @@ never saw during training**. These are the numbers from that evaluation:
 | Macro AUC (one-vs-rest) | 0.9389 |
 | Weighted F1 | 0.8128 |
 
-I selected the best checkpoint by validation quadratic weighted kappa (the
-official DR-grading metric); training early-stopped at epoch 39. My validation
-and test QWK track closely (0.8832 vs 0.8866), which tells me the model
-generalizes rather than memorizes. Full per-class precision/recall/F1/AUC, the
-confusion matrix and ROC curves are in [docs/RESULTS.md](docs/RESULTS.md).
+I picked the best checkpoint by validation quadratic weighted kappa (the metric
+the DR-grading community actually uses), and training early-stopped at epoch 39.
+My validation and test QWK land almost on top of each other (0.8832 vs 0.8866),
+which is what tells me the model is genuinely learning the disease rather than
+memorizing the training set.
+
+### Per-class performance
+
+| Grade | Precision | Recall | F1 | AUC | Support |
+|---|---|---|---|---|---|
+| No DR | 0.962 | 0.983 | 0.973 | 0.998 | 181 |
+| Mild DR | 0.645 | 0.540 | 0.588 | 0.934 | 37 |
+| Moderate DR | 0.741 | 0.800 | 0.769 | 0.940 | 100 |
+| Severe DR | 0.389 | 0.368 | 0.378 | 0.896 | 19 |
+| Proliferative DR | 0.600 | 0.500 | 0.545 | 0.927 | 30 |
+
+The model is strongest on No DR and Moderate DR. It's weakest on Severe DR — but
+that class only has 19 test samples, so I'd read that number with caution rather
+than as a real ceiling. I'm leaving it visible instead of hiding it; the honest
+story is more useful than a cherry-picked one.
+
+### Confusion matrix
+
+<p align="center">
+  <img src="docs/results/confusion_matrix.png" alt="Confusion matrix" width="420"/>
+  <img src="docs/results/confusion_matrix_normalized.png" alt="Confusion matrix (row-normalized)" width="420"/>
+</p>
+
+### ROC curves (one-vs-rest)
+
+<p align="center">
+  <img src="docs/results/roc_curves.png" alt="One-vs-rest ROC curves" width="480"/>
+</p>
+
+The full write-up — methodology, the exact train/val/test split, and how to
+reproduce all of this — is in [docs/RESULTS.md](docs/RESULTS.md).
 
 **Trained weights:** I distribute `retinoguard_best.pth` via the
 [Releases page](../../releases) rather than committing it to git (to keep the
