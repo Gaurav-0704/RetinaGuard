@@ -11,7 +11,12 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # ── Model ────────────────────────────────────────────────────
 MODEL_NAME        = "efficientnet_b4"   # backbone identifier
 NUM_CLASSES       = 5                   # DR grades 0-4
-IMAGE_SIZE        = 512                 # pixels (H = W)
+# 380 px is EfficientNet-B4's native resolution and the size the published
+# checkpoint (Release model-v1-20260702-0356) was trained and evaluated at.
+# Inference MUST use the same size as training. If you retrain at another
+# size, change it here; new checkpoints record image_size and the app
+# refuses to load one that does not match.
+IMAGE_SIZE        = 380                 # pixels (H = W)
 DROPOUT_RATE      = 0.4
 
 # ── Training ─────────────────────────────────────────────────

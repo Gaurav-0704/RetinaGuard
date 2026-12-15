@@ -33,6 +33,11 @@ from ml.preprocessing import get_val_transforms, apply_clahe
 
 logger = logging.getLogger(__name__)
 
+class ScreeningError(RuntimeError):
+    """Real-mode inference failed. Callers must report an error, never
+    substitute a simulated result for a patient's scan."""
+
+
 # ── Module-level singletons (load once per process) ──────────
 _model = None
 _device = None
@@ -67,6 +72,7 @@ class GradCAM:
         self.model = model
         self.activations = None
         self.gradients = None
+        self._handles = []
         self._register_hooks()
 
     def _register_hooks(self):
@@ -79,8 +85,17 @@ class GradCAM:
         def backward_hook(module, grad_in, grad_out):
             self.gradients = grad_out[0].detach()
 
-        target_layer.register_forward_hook(forward_hook)
-        target_layer.register_full_backward_hook(backward_hook)
+        self._handles = [
+            target_layer.register_forward_hook(forward_hook),
+            target_layer.register_full_backward_hook(backward_hook),
+        ]
+
+    def remove(self):
+        """Detach hooks. The model is a process-wide singleton, so leaving
+        hooks attached would stack a new pair on every request."""
+        for h in self._handles:
+            h.remove()
+        self._handles = []
 
     def generate(self, input_tensor: torch.Tensor, class_idx: int) -> np.ndarray:
         """
@@ -163,7 +178,11 @@ def predict(image_path: str) -> dict:
         gradcam_image     str  (base64 PNG) or None
         demo_mode         bool
     """
-    model, device = _get_model()
+    try:
+        model, device = _get_model()
+    except Exception as exc:
+        logger.error("Could not load screening model: %s", exc, exc_info=True)
+        raise ScreeningError("Screening model unavailable") from exc
     if model is None:
         return _demo_predict(image_path)
 
@@ -172,25 +191,30 @@ def predict(image_path: str) -> dict:
         transforms = get_val_transforms()
         input_tensor = transforms(original_pil).unsqueeze(0).to(device)
 
-        cam_gen = GradCAM(model)
         model.eval()
-
-        with torch.set_grad_enabled(True):
+        with torch.no_grad():
             output = model(input_tensor)
             probs_tensor = F.softmax(output, dim=1)[0]
             pred_class = probs_tensor.argmax().item()
             probs = [round(p, 4) for p in probs_tensor.cpu().tolist()]
             confidence = round(probs[pred_class] * 100, 1)
 
-        # Diagnostic focus map
-        cam = cam_gen.generate(input_tensor, pred_class)
+        # Diagnostic focus map (needs gradients, so run it separately)
+        cam_gen = GradCAM(model)
+        try:
+            with torch.set_grad_enabled(True):
+                cam = cam_gen.generate(input_tensor, pred_class)
+        finally:
+            cam_gen.remove()
         gradcam_b64 = _overlay_heatmap(original_pil, cam)
 
         return _build_result(pred_class, probs, confidence, gradcam_b64, image_path, demo=False)
 
     except Exception as exc:
+        # Previously this fell back to a random simulated grade. For a
+        # screening tool a fabricated result is worse than an error.
         logger.error("Screening analysis failed: %s", exc, exc_info=True)
-        return _demo_predict(image_path)
+        raise ScreeningError("Screening analysis failed") from exc
 
 
 def _build_result(pred_class, probs, confidence, gradcam_b64, image_path, demo):
