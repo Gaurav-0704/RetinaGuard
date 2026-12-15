@@ -7,7 +7,7 @@ tests run anywhere without a GPU or trained checkpoint.
 import os
 import pytest
 from unittest.mock import patch, MagicMock
-from ml.predict import _demo_predict, _build_result, predict
+from ml.predict import _demo_predict, _build_result, predict, ScreeningError
 
 
 FAKE_PATH = "/tmp/fake_retina_image.png"
@@ -72,14 +72,23 @@ class TestPredictDispatch:
 
         assert result["demo_mode"] is True
 
-    def test_predict_falls_back_to_demo_on_model_error(self, tmp_path):
-        """If real inference throws, predict() must not crash — demo result instead."""
+    def test_predict_raises_on_model_error(self, tmp_path):
+        """If real inference throws, predict() must raise ScreeningError.
+
+        It used to return a random simulated grade instead. For a screening
+        tool a fabricated result is worse than a visible error.
+        """
         fake_image = tmp_path / "retina.png"
         fake_image.write_bytes(b"\x89PNG\r\n\x1a\n")
 
         mock_model = MagicMock(side_effect=RuntimeError("CUDA OOM"))
         with patch("ml.predict._get_model", return_value=(mock_model, "cpu")):
-            result = predict(str(fake_image))
+            with pytest.raises(ScreeningError):
+                predict(str(fake_image))
 
-        assert result["demo_mode"] is True
-        assert "predicted_class" in result
+    def test_predict_raises_when_model_cannot_load(self, tmp_path):
+        fake_image = tmp_path / "retina.png"
+        fake_image.write_bytes(b"\x89PNG\r\n\x1a\n")
+        with patch("ml.predict._get_model", side_effect=ValueError("bad checkpoint")):
+            with pytest.raises(ScreeningError):
+                predict(str(fake_image))

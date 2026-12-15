@@ -38,4 +38,4 @@ and research form the intellectual basis from which this platform was developed.
 
 ---
 
-*Copyright (c) 2024 Gaurav Singh Thakur, Niharika Raghunandan. All Rights Reserved.*
+*Copyright (c) 2024–2026 Gaurav Singh Thakur, Niharika Raghunandan. All Rights Reserved.*

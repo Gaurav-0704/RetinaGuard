@@ -156,7 +156,7 @@ class TestDelete:
         login(client, patient_user.email, "testpass1")
         resp = client.post(f"/scans/{scan_id}/delete", follow_redirects=True)
         assert resp.status_code == 200
-        assert Scan.query.get(scan_id) is None
+        assert db.session.get(Scan, scan_id) is None
         logout(client)
 
 
@@ -172,6 +172,8 @@ class TestNotesAPI:
         )
         scan.probabilities = [0.02, 0.03, 0.05, 0.85, 0.05]
         db.session.add(scan)
+        # Notes are written by the patient's assigned doctor.
+        patient_user.assigned_doctor_id = doctor_user.id
         db.session.commit()
 
         login(client, doctor_user.email, "testpass1")

@@ -16,12 +16,15 @@ from werkzeug.utils import secure_filename
 
 from backend.database import db
 from backend.models.scan import Scan
-from ml.predict import predict
+from backend.access import can_view_scan, can_annotate_scan
+from backend.uploads import validate_image, UploadRejected
+from ml.predict import predict, ScreeningError
 
 scans_bp = Blueprint("scans", __name__, url_prefix="/scans")
 
 
 def _allowed_file(filename: str) -> bool:
+    """Cheap first filter on the name; the real check is validate_image()."""
     allowed = current_app.config["ALLOWED_EXTENSIONS"]
     return "." in filename and filename.rsplit(".", 1)[1].lower() in allowed
 
@@ -50,15 +53,26 @@ def upload():
     if not _allowed_file(file.filename):
         return jsonify({"error": "Invalid file type. Use PNG, JPG, JPEG, TIFF or BMP."}), 400
 
-    # Save with a UUID filename to avoid collisions
-    ext          = file.filename.rsplit(".", 1)[1].lower()
+    # Validate by decoding the bytes, not by trusting the extension.
+    try:
+        ext = validate_image(file.stream)
+    except UploadRejected as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    # Save with a UUID filename (extension from the real format)
     unique_name  = f"{uuid.uuid4().hex}.{ext}"
     save_path    = os.path.join(current_app.config["UPLOAD_FOLDER"], unique_name)
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
+    file.stream.seek(0)
     file.save(save_path)
 
-    # Run screening analysis
-    result = predict(save_path)
+    # Run screening analysis. A failure must never be shown as a result.
+    try:
+        result = predict(save_path)
+    except ScreeningError:
+        os.remove(save_path)
+        return jsonify({"error": "Screening analysis failed. Please try again "
+                                 "or contact support."}), 500
 
     # Persist to database
     scan = Scan(
@@ -98,10 +112,11 @@ def upload():
 @scans_bp.route("/<int:scan_id>", methods=["GET"])
 @login_required
 def result(scan_id: int):
-    scan = Scan.query.get_or_404(scan_id)
-    if scan.user_id != current_user.id and current_user.role not in ("doctor", "admin"):
-        abort(403)
-    return render_template("result.html", scan=scan)
+    scan = db.get_or_404(Scan, scan_id)
+    if not can_view_scan(current_user, scan):
+        abort(404)
+    return render_template("result.html", scan=scan, patient=scan.patient,
+                           can_annotate=can_annotate_scan(current_user, scan))
 
 
 # ── History page ──────────────────────────────────────────────
@@ -121,7 +136,7 @@ def history():
 @scans_bp.route("/<int:scan_id>/delete", methods=["POST"])
 @login_required
 def delete_scan(scan_id: int):
-    scan = Scan.query.get_or_404(scan_id)
+    scan = db.get_or_404(Scan, scan_id)
     if scan.user_id != current_user.id:
         abort(403)
 
@@ -140,10 +155,13 @@ def delete_scan(scan_id: int):
 @scans_bp.route("/<int:scan_id>/notes", methods=["POST"])
 @login_required
 def add_notes(scan_id: int):
-    scan = Scan.query.get_or_404(scan_id)
-    if current_user.role not in ("doctor", "admin") and scan.user_id != current_user.id:
+    scan = db.get_or_404(Scan, scan_id)
+    # Doctor notes are clinical records: only the assigned doctor (or admin)
+    # may write them. Patients can read them but not author them.
+    if not can_annotate_scan(current_user, scan):
         abort(403)
-    scan.doctor_notes = request.json.get("notes", "")
+    payload = request.get_json(silent=True) or {}
+    scan.doctor_notes = str(payload.get("notes", ""))[:5000]
     scan.reviewed_by  = current_user.full_name
     scan.reviewed_at  = datetime.utcnow()
     db.session.commit()

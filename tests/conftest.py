@@ -70,6 +70,28 @@ def doctor_user(db):
     db.session.commit()
 
 
+@pytest.fixture()
+def other_doctor_user(db):
+    user = User(full_name="Other Doctor", email="doctor2@test.com", role="doctor")
+    user.set_password("testpass1")
+    db.session.add(user)
+    db.session.commit()
+    yield user
+    db.session.delete(user)
+    db.session.commit()
+
+
+@pytest.fixture()
+def other_patient_user(db):
+    user = User(full_name="Other Patient", email="patient2@test.com", role="patient")
+    user.set_password("testpass1")
+    db.session.add(user)
+    db.session.commit()
+    yield user
+    db.session.delete(user)
+    db.session.commit()
+
+
 def login(client, email, password):
     return client.post(
         "/login",
@@ -82,13 +104,9 @@ def logout(client):
     return client.get("/logout", follow_redirects=True)
 
 
-def png_bytes():
-    """Minimal 1×1 white PNG for upload tests."""
-    import struct, zlib
-    def chunk(name, data):
-        c = struct.pack(">I", len(data)) + name + data
-        return c + struct.pack(">I", zlib.crc32(name + data) & 0xFFFFFFFF)
-    ihdr = chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
-    idat = chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff"))
-    iend = chunk(b"IEND", b"")
-    return b"\x89PNG\r\n\x1a\n" + ihdr + idat + iend
+def png_bytes(size=(64, 64)):
+    """Small valid RGB PNG for upload tests (big enough to pass validation)."""
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", size, (200, 80, 40)).save(buf, format="PNG")
+    return buf.getvalue()

@@ -38,7 +38,7 @@ from PIL import Image
 from ml.config import (
     BATCH_SIZE, NUM_EPOCHS, LEARNING_RATE, WEIGHT_DECAY,
     EARLY_STOP_PATIENCE, SEED, TRAIN_SPLIT,
-    BEST_MODEL_PATH, NUM_CLASSES, CLASS_NAMES,
+    BEST_MODEL_PATH, NUM_CLASSES, CLASS_NAMES, IMAGE_SIZE,
 )
 from ml.model import build_model, get_device
 from ml.preprocessing import get_train_transforms, get_val_transforms
@@ -195,8 +195,12 @@ def train(images_dir: str, csv_path: str):
         if vl_qwk > best_val_qwk:
             best_val_qwk = vl_qwk
             epochs_no_improve = 0
-            torch.save({"model_state": model.state_dict(), "epoch": epoch,
-                        "val_loss": vl_loss, "val_acc": vl_acc, "val_qwk": vl_qwk,
+            # Plain Python types only, so the app can load this file with
+            # torch.load(weights_only=True). image_size lets the app refuse to
+            # serve at a resolution the model was not trained at.
+            torch.save({"model_state": model.state_dict(), "epoch": int(epoch),
+                        "val_loss": float(vl_loss), "val_acc": float(vl_acc),
+                        "val_qwk": float(vl_qwk), "image_size": int(IMAGE_SIZE),
                         "class_names": CLASS_NAMES}, BEST_MODEL_PATH)
             logger.info("  ✓ Best model saved (val_qwk=%.4f)", vl_qwk)
         else:

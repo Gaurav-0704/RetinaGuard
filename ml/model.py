@@ -29,7 +29,7 @@ except ImportError:
     from torchvision.models import efficientnet_b4
     _USE_NEW_API = False
 
-from ml.config import NUM_CLASSES, DROPOUT_RATE
+from ml.config import NUM_CLASSES, DROPOUT_RATE, IMAGE_SIZE
 
 
 def build_model(pretrained: bool = True) -> nn.Module:
@@ -69,6 +69,36 @@ def build_model(pretrained: bool = True) -> nn.Module:
     return model
 
 
+def _numpy_scalar_globals() -> list:
+    """
+    The only non-tensor objects our checkpoints contain are numpy scalars
+    (e.g. val_qwk as np.float64). I allow-list exactly those types so the
+    checkpoint loads with weights_only=True: no arbitrary pickle execution.
+    """
+    import numpy as np
+
+    core = getattr(np, "_core", None) or np.core  # numpy 2.x / 1.x
+    allowed = [core.multiarray.scalar, np.dtype]
+    dtypes = getattr(np, "dtypes", None)  # numpy >= 1.25
+    if dtypes is not None:
+        allowed += [dtypes.Float64DType, dtypes.Float32DType, dtypes.Int64DType]
+    return allowed
+
+
+def _safe_load_checkpoint(weights_path: str, device: torch.device):
+    """torch.load with weights_only=True plus a minimal numpy allow-list."""
+    with torch.serialization.safe_globals(_numpy_scalar_globals()):
+        return torch.load(weights_path, map_location=device, weights_only=True)
+
+
+def checkpoint_image_size(checkpoint) -> int | None:
+    """Image size recorded in a checkpoint, if the training run saved one."""
+    if isinstance(checkpoint, dict):
+        size = checkpoint.get("image_size")
+        return int(size) if size is not None else None
+    return None
+
+
 def load_trained_model(weights_path: str, device: torch.device) -> nn.Module:
     """
     Load a previously saved RetinaGuard model checkpoint.
@@ -83,10 +113,15 @@ def load_trained_model(weights_path: str, device: torch.device) -> nn.Module:
     nn.Module  –  model in eval mode on the given device
     """
     model = build_model(pretrained=False)
-    # weights_only=False: our own checkpoint stores extra metadata (numpy scalar
-    # val_qwk). PyTorch 2.6+ defaults weights_only=True and would reject it.
-    # Safe because we created this checkpoint ourselves.
-    checkpoint = torch.load(weights_path, map_location=device, weights_only=False)
+    checkpoint = _safe_load_checkpoint(weights_path, device)
+
+    trained_size = checkpoint_image_size(checkpoint)
+    if trained_size is not None and trained_size != IMAGE_SIZE:
+        raise ValueError(
+            f"Checkpoint was trained at {trained_size}px but ml/config.py "
+            f"IMAGE_SIZE is {IMAGE_SIZE}px. Inference must use the training "
+            f"resolution; update IMAGE_SIZE."
+        )
 
     # Support both raw state_dict and wrapped {"model_state": ...} saves
     if isinstance(checkpoint, dict) and "model_state" in checkpoint:

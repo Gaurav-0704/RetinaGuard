@@ -89,6 +89,7 @@
             </a>
             <form method="POST" action="{{ url_for('scans.delete_scan', scan_id=scan.id) }}"
                   onsubmit="return confirm('Delete this scan?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
               <button type="submit" class="btn btn-sm btn-outline-danger">
                 <i class="bi bi-trash"></i>
               </button>
