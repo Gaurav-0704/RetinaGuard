@@ -185,15 +185,18 @@
             <small class="text-warning"><i class="bi bi-clock me-1"></i>Pending review</small>
             {% endif %}
             <div class="mt-1">
+              {% if can_annotate %}
               <button class="btn btn-xs btn-outline-primary"
                       onclick="toggleNoteBox({{ scan.id }})">
                 <i class="bi bi-pencil me-1"></i>Note
               </button>
+              {% endif %}
               <a href="{{ url_for('scans.result', scan_id=scan.id) }}"
                  class="btn btn-xs btn-outline-secondary ms-1">
                 <i class="bi bi-eye me-1"></i>Full
               </a>
             </div>
+            {% if can_annotate %}
             <!-- Inline note editor -->
             <div id="noteBox-{{ scan.id }}" class="d-none mt-2">
               <textarea class="form-control form-control-sm mb-1" rows="2"
@@ -202,6 +205,7 @@
               <button class="btn btn-xs btn-success"
                       onclick="saveNote({{ scan.id }})">Save</button>
             </div>
+            {% endif %}
           </div>
         </div>
         {% endfor %}
@@ -283,6 +287,12 @@
     box.classList.toggle("d-none");
   }
 
+  function alertMsg(text) {
+    const msg = document.getElementById("assignMsg");
+    msg.textContent = text;
+    msg.className = "mt-2 text-center small text-danger";
+  }
+
   // Save note
   function saveNote(scanId) {
     const text = document.getElementById("noteText-" + scanId).value;
@@ -290,7 +300,8 @@
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({notes: text}),
-    }).then(r => r.json()).then(() => {
+    }).then(r => {
+      if (!r.ok) { alertMsg("Could not save note (HTTP " + r.status + ")."); return; }
       const box = document.getElementById("noteBox-" + scanId);
       box.classList.add("d-none");
       location.reload();
@@ -303,11 +314,12 @@
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({patient_id: patientId, action}),
-    }).then(r => r.json()).then(data => {
+    }).then(async r => {
+      const data = await r.json().catch(() => ({}));
       const msg = document.getElementById("assignMsg");
-      msg.textContent = data.message;
-      msg.className = "mt-2 text-center small text-success";
-      setTimeout(() => location.reload(), 1000);
+      msg.textContent = data.message || ("Request failed (HTTP " + r.status + ").");
+      msg.className = "mt-2 text-center small " + (r.ok ? "text-success" : "text-danger");
+      if (r.ok) setTimeout(() => location.reload(), 1000);
     });
   }
 </script>

@@ -3,6 +3,26 @@
 //  Sidebar toggle, general UI utilities
 // ============================================================
 
+// ── CSRF: attach the token to every same-origin state-changing fetch ──
+// Flask-WTF's CSRFProtect rejects POST/PUT/PATCH/DELETE without it.
+(function () {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  if (!meta || !window.fetch) return;
+  const token = meta.getAttribute("content");
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    init = init || {};
+    const method = (init.method || "GET").toUpperCase();
+    const url = new URL(typeof input === "string" ? input : input.url, window.location.href);
+    if (!["GET", "HEAD", "OPTIONS"].includes(method) && url.origin === window.location.origin) {
+      const headers = new Headers(init.headers || {});
+      headers.set("X-CSRFToken", token);
+      init.headers = headers;
+    }
+    return origFetch(input, init);
+  };
+})();
+
 document.addEventListener("DOMContentLoaded", function () {
 
   // ── Sidebar mobile toggle ──────────────────────────────────

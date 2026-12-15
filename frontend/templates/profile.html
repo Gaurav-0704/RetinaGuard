@@ -55,6 +55,7 @@
   <div class="col-lg-8">
     <form method="POST"
           action="{{ url_for('patients.complete_profile') if first_time else url_for('patients.edit_profile') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 
       <!-- Personal Information -->
       <div class="rg-card mb-3">

@@ -19,6 +19,8 @@ from sqlalchemy import func, desc
 from backend.database import db
 from backend.models.user import User
 from backend.models.scan import Scan
+from backend.access import (can_view_patient, can_annotate_scan, can_edit_patient_records,
+                            can_claim_patient, can_unassign_patient)
 from ml.config import CLASS_NAMES, SEVERITY_COLORS
 
 doctor_bp = Blueprint("doctor", __name__, url_prefix="/doctor")
@@ -120,8 +122,9 @@ def patient_list():
 @doctor_bp.route("/patients/<int:patient_id>")
 @doctor_required
 def patient_detail(patient_id: int):
-    patient = User.query.get_or_404(patient_id)
-    if patient.role not in ("patient",) and current_user.role != "admin":
+    patient = db.get_or_404(User, patient_id)
+    # 404 (not 403) so doctors cannot probe which patient ids exist.
+    if not can_view_patient(current_user, patient):
         abort(404)
 
     scans = (Scan.query
@@ -151,6 +154,7 @@ def patient_detail(patient_id: int):
         grade_dist=grade_dist,
         trend=trend,
         high_risk=high_risk,
+        can_annotate=can_edit_patient_records(current_user, patient),
         severity_colors=SEVERITY_COLORS,
         class_names=CLASS_NAMES,
     )
@@ -160,8 +164,11 @@ def patient_detail(patient_id: int):
 @doctor_bp.route("/scans/<int:scan_id>/notes", methods=["POST"])
 @doctor_required
 def add_note(scan_id: int):
-    scan = Scan.query.get_or_404(scan_id)
-    scan.doctor_notes = request.json.get("notes", "")
+    scan = db.get_or_404(Scan, scan_id)
+    if not can_annotate_scan(current_user, scan):
+        abort(403)
+    payload = request.get_json(silent=True) or {}
+    scan.doctor_notes = str(payload.get("notes", ""))[:5000]
     scan.reviewed_by  = current_user.full_name
     scan.reviewed_at  = datetime.utcnow()
     db.session.commit()
@@ -172,14 +179,24 @@ def add_note(scan_id: int):
 @doctor_bp.route("/api/assign", methods=["POST"])
 @doctor_required
 def assign_patient():
-    patient_id = request.json.get("patient_id")
-    action     = request.json.get("action", "assign")   # 'assign' | 'unassign'
-    patient    = User.query.get_or_404(patient_id)
+    payload    = request.get_json(silent=True) or {}
+    patient_id = payload.get("patient_id")
+    action     = payload.get("action", "assign")   # 'assign' | 'unassign'
+    if not isinstance(patient_id, int) or action not in ("assign", "unassign"):
+        return jsonify({"status": "error", "message": "Invalid request."}), 400
+    patient = db.get_or_404(User, patient_id)
+    if not can_view_patient(current_user, patient):
+        abort(404)
 
     if action == "assign":
+        if not can_claim_patient(current_user, patient):
+            return jsonify({"status": "error",
+                            "message": "Patient is already assigned to another doctor."}), 409
         patient.assigned_doctor_id = current_user.id
         msg = f"Patient {patient.full_name} assigned to you."
     else:
+        if not can_unassign_patient(current_user, patient):
+            abort(403)
         patient.assigned_doctor_id = None
         msg = f"Patient {patient.full_name} unassigned."
 
