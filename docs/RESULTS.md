@@ -16,7 +16,8 @@ never saw during training**. Every number below comes from
 - **Model:** EfficientNet-B4 (ImageNet-pretrained) with a custom 2-layer head and
   dropout 0.4.
 - **Training:** AdamW + CosineAnnealingLR, a class-balanced WeightedRandomSampler
-  to handle imbalance, CLAHE + augmentation, image size 380. I selected the best
+  to handle imbalance, CLAHE + augmentation, image size 380 (also the size the
+  app serves at; `IMAGE_SIZE` in `ml/config.py`). I selected the best
   checkpoint by **validation quadratic weighted kappa**; early stopping triggered
   at epoch 39 (best validation QWK 0.8832).
 - **Evaluation:** I computed all metrics below on the held-out test split.

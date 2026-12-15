@@ -2,7 +2,7 @@
 
 > **Diabetic Retinopathy Screening & Patient Management Platform**
 >
-> Copyright (c) 2024 **Gaurav Singh Thakur, Niharika Raghunandan** — All Rights Reserved.
+> Copyright (c) 2024–2026 **Gaurav Singh Thakur, Niharika Raghunandan** — All Rights Reserved.
 > See [LICENSE](LICENSE) for usage restrictions.
 
 ---
@@ -32,7 +32,7 @@ explainability rather than pure accuracy.
 | **Patient Portal** | Secure login, profile, scan upload, full history, clinical advice per result |
 | **Doctor Portal** | Patient list, high-risk alerts, severity trend charts, inline notes per scan |
 | **Longitudinal Tracking** | Severity trend charts across all visits for every patient |
-| **Doctor–Patient Assignment** | Doctors are linked to specific patients; admins see all |
+| **Doctor–Patient Assignment** | Doctors see only their own patients plus the unassigned intake pool, and write notes only for their own patients; admins see all |
 | **Screening Confidence** | Confidence percentage and per-grade probability distribution for each result |
 | **Role-Based Access** | Three roles: `patient`, `doctor`, `admin` with separate views and permissions |
 | **Simulation Mode** | Full app runs without trained weights — placeholder results for demonstration |
@@ -50,7 +50,7 @@ end-to-end for five-class DR grading.
 | Component | Detail |
 |---|---|
 | Backbone | EfficientNet-B4 (transfer learning) |
-| Input resolution | 512 × 512 px |
+| Input resolution | 380 × 380 px (B4 native; training, evaluation and serving all use the same size) |
 | Preprocessing | CLAHE contrast enhancement + augmentation pipeline |
 | Explainability | Gradient-weighted Class Activation Mapping (Grad-CAM) |
 | Optimiser | AdamW |
@@ -292,12 +292,31 @@ Open **http://127.0.0.1:5000** in your browser.
 ## Running the Tests
 
 ```bash
-pip install pytest
+# CPU-only PyTorch is enough for the tests
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt pytest
 pytest tests/ -v
 ```
 
 The test suite runs against an in-memory SQLite database with mocked inference —
-no GPU, no trained weights, no uploaded images needed.
+no GPU, no trained weights, no uploaded images needed. GitHub Actions runs the
+same suite on every push and pull request (`.github/workflows/ci.yml`).
+
+---
+
+## Security Model
+
+| Control | Where |
+|---|---|
+| Authorization rules in one module (patient ↔ own data; doctor ↔ assigned + unassigned intake pool; notes only by the assigned doctor) | `backend/access.py` |
+| Retinal images served only to users allowed to see the scan (`/uploads` requires login, `Cache-Control: no-store`) | `backend/app.py` |
+| CSRF tokens on every form and `fetch()` POST (Flask-WTF) | `backend/app.py`, `static/js/main.js` |
+| Uploads validated by decoding the image (format allow-list, size and pixel limits), not by extension | `backend/uploads.py` |
+| Checkpoint loaded with `torch.load(weights_only=True)` and a minimal numpy allow-list | `ml/model.py` |
+| App refuses a checkpoint trained at a different resolution than it serves | `ml/model.py` |
+| Inference failure returns an error, never a simulated grade | `ml/predict.py` |
+
+Regression tests for each control are in `tests/test_security.py`.
 
 ---
 
@@ -379,4 +398,4 @@ GitHub: [github.com/Gaurav-0704](https://github.com/Gaurav-0704)
 
 ---
 
-*Copyright (c) 2024 Gaurav Singh Thakur, Niharika Raghunandan. All Rights Reserved.*
+*Copyright (c) 2024–2026 Gaurav Singh Thakur, Niharika Raghunandan. All Rights Reserved.*
